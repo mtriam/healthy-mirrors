@@ -75,9 +75,9 @@ For Arch Linux mirrors, it keeps only active HTTPS mirrors **that are fully sync
 
 The Arch Linux status data comes from a periodic check by archlinux.org (its `last_check` field) and can be minutes old; `hm` trusts it as it is. If it is older than `HM_MAX_SNAPSHOT_AGE` seconds (default `3600`, `0` turns it off), `hm` prints a warning on stderr (in the journal when the daemon runs it). Nothing else changes: no exit status, no notification, no different decision.
 
-The script updates the mirrorlist files by commenting out unhealthy mirrors with a `#UH#` marker while leaving healthy mirrors active. It removes existing markers before re-evaluating the mirrors, so the status is refreshed on each run. Use `hm --clean` to remove the markers.
+The script updates the mirrorlist files by commenting out unhealthy mirrors with a `#UH#` marker while leaving healthy mirrors active. Mirrors that the API knows are re-evaluated on each run, so their status is refreshed. A marked mirror that the API no longer lists keeps its marker. Use `hm --clean` to remove the markers.
 
-Only mirrors that the APIs know are ever disabled: a mirror is commented out when the API lists it and reports it as unhealthy. Mirrors the APIs do not list at all (a local cache, your own server, a company mirror, ...) are left exactly as they are and count as active in the summary. For example, on CachyOS the `cachyos-rate-mirrors` tool typically puts `https://archlinux.cachyos.org/repo/$repo/os/$arch` at the top of `/etc/pacman.d/mirrorlist`; the Arch mirror status API does not list it, so `hm` keeps it and the Arch list is summarized as `, 1 other`. `hm` cannot judge such mirrors: if one of them is unreachable from your location, remove it from the list yourself. Side effect: a mirror that has been removed from the API, or a variant of a mirror (for example `http://`) that the API does not list, also stays active.
+Only mirrors that the APIs know are ever disabled: a mirror is commented out when the API lists it and reports it as unhealthy. Mirrors the APIs do not list at all (a local cache, your own server, a company mirror, ...) are left exactly as they are and count as active in the summary. For example, on CachyOS the `cachyos-rate-mirrors` tool typically puts `https://archlinux.cachyos.org/repo/$repo/os/$arch` at the top of `/etc/pacman.d/mirrorlist`; the Arch mirror status API does not list it, so `hm` keeps it and the Arch list is summarized as `, 1 other`. `hm` cannot judge such mirrors: if one of them is unreachable from your location, remove it from the list yourself. Side effect: a mirror that has been removed from the API, or a variant of a mirror (for example `http://`) that the API does not list, also stays active, unless an earlier run has already disabled it: then it stays disabled until the API lists it again or you run `hm --clean`.
 
 **Every list is judged on its own.** A list that cannot be updated safely is left exactly as it is, and the other lists are updated as usual. A list is skipped when it would end up without an active mirror, or when it contains mirrors the API knows but none of them is healthy (unmanaged mirrors alone are no replacement for the official ones; this usually means that the API data for that list is wrong or incomplete). A list whose API is unavailable is left unchanged as well (marked `ERR`, see above). `hm` reports the skipped lists in one warning and, outside a terminal, in one desktop notification:
 
@@ -596,6 +596,10 @@ journalctl -fu hm-daemon.service  # watch the daemon, e.g. while running `pacman
 ```
 
 To try the blocking mode by hand (it is off by default; enable a mode with `sudo hm-setup`), make `hm` report a bad result, for example by choosing `DENY_ON=partial` and going offline (exit `3`, blocked only in the strict modes), run `pacman -Sy` and watch the `denying ...` line in the journal; run it again within `COOLDOWN` seconds to see it pass. With the default `DENY_ON=off`, and in the `mirrors` and `mirrors-partial` modes, going offline only produces the warning `hm could not get the mirror status (exit code 3)` and the program continues.
+
+### Mirrorlist handling (`test-hm-lists.sh`)
+
+`./test-hm-lists.sh` runs a copy of `hm` against temporary mirrorlists with a mocked API. It needs no root, network or real `pacman.conf`.
 
 ## Repository files
 

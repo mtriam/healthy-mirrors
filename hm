@@ -1190,9 +1190,12 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
     other_count=0
 
     # Match literal URL prefixes in Bash; API data is never executable syntax.
-    # healthy -> active; known but unhealthy -> disabled; not known -> left as it is.
+    # healthy -> active; known but unhealthy -> disabled; not known -> left as it is
+    # (including a #UH# marker from an earlier run).
     while IFS= read -r line || [[ -n "$line" ]]; do
+        was_marked=0
         if [[ "$line" == "$MARK"Server\ =\ * ]]; then
+            was_marked=1
             line="${line#"$MARK"}"
         fi
 
@@ -1206,9 +1209,14 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
                 disabled_hit=$((disabled_hit + 1))
                 printf '%s%s\n' "$MARK" "$line"
             else
-                other_count=$((other_count + 1))
+                # Not known to the API: it cannot be judged, so keep its state.
                 OTHER_SERVERS+=("$mirrorlist: $server")
-                printf '%s\n' "$line"
+                if [[ "$was_marked" -eq 1 ]]; then
+                    printf '%s%s\n' "$MARK" "$line"
+                else
+                    other_count=$((other_count + 1))
+                    printf '%s\n' "$line"
+                fi
             fi
         else
             printf '%s\n' "$line"
