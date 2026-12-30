@@ -1,5 +1,5 @@
 post_install() {
-    echo ':: healthy-mirrors: run "sudo hm-setup --defaults" to start hm-daemon with the default settings ("sudo hm-setup" lets you choose the options)'
+    echo ':: healthy-mirrors: run "hm-setup --defaults" as root to start hm-daemon with the default settings ("hm-setup" lets you choose the options)'
     echo '   (optional: it runs hm automatically before pacman/shelly; without it run "hm" yourself)'
 }
 
@@ -21,5 +21,5 @@ pre_remove() {
 }
 
 post_remove() {
-    echo ':: healthy-mirrors: settings are kept in /etc/systemd/system/hm-daemon.service.d/ (remove them by hand if not needed)'
+    echo ':: healthy-mirrors: settings are kept in the hm-daemon.service.d drop-in under /etc/systemd (remove them by hand if not needed)'
 }
