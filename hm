@@ -70,6 +70,9 @@ ARCH_API='https://archlinux.org/mirrors/status/json/'
 # 0 turns the warning off. Only a warning: it never changes what hm does.
 MAX_SNAPSHOT_AGE="${HM_MAX_SNAPSHOT_AGE:-3600}"
 MARK='#UH#'
+# A Server line as pacman accepts it: blanks around "Server" and "=" are optional.
+SERVER_RE='^[[:space:]]*Server[[:space:]]*='
+MARKED_RE="^$MARK[[:space:]]*Server[[:space:]]*="
 STALE_MINUTES=1440      # staging files older than this are leftovers of a killed update
 NOTIFY_MODE="${HM_NOTIFY:-auto}"
 [[ "$LIST" -eq 1 || "$DRY_RUN" -eq 1 ]] && NOTIFY_MODE=never
@@ -257,7 +260,7 @@ run_priv() {
 }
 
 # Invariant: the only difference between a mirrorlist and its candidate may be the
-# #UH# marker in front of "Server = " lines. Normalize both files (remove the marker
+# #UH# marker in front of Server lines. Normalize both files (remove the marker
 # from Server lines only, ensure a final newline) and compare them byte-for-byte.
 assert_invariant() {
     local original="$1" candidate="$2"
@@ -269,8 +272,8 @@ assert_invariant() {
         return 1
     }
 
-    if ! sed -e 's/^#UH#Server = /Server = /' -e '$a\' "$original" > "$original_normalized" ||
-       ! sed -e 's/^#UH#Server = /Server = /' -e '$a\' "$candidate" > "$candidate_normalized" ||
+    if ! sed -e 's/^#UH#\([[:space:]]*Server[[:space:]]*=\)/\1/' -e '$a\' "$original" > "$original_normalized" ||
+       ! sed -e 's/^#UH#\([[:space:]]*Server[[:space:]]*=\)/\1/' -e '$a\' "$candidate" > "$candidate_normalized" ||
        ! cmp -s -- "$original_normalized" "$candidate_normalized"; then
         rm -f -- "$original_normalized" "$candidate_normalized"
         return 1
@@ -435,9 +438,11 @@ describe_changes() {   # $1 = current file, $2 = candidate file (same lines, onl
     awk '
         NR == FNR { cur[FNR] = $0; next }
         cur[FNR] != $0 {
-            if (index($0, "#UH#Server = ") == 1)              print "    disable  " substr($0, 14)
-            else if (index(cur[FNR], "#UH#Server = ") == 1)   print "    enable   " substr($0, 10)
-            else                                              print "    change   " $0
+            url = $0
+            sub(/^(#UH#)?[[:space:]]*Server[[:space:]]*=[[:space:]]*/, "", url)
+            if ($0 ~ /^#UH#/)                print "    disable  " url
+            else if (cur[FNR] ~ /^#UH#/)     print "    enable   " url
+            else                             print "    change   " $0
         }
     ' "$1" "$2"
 }
@@ -653,7 +658,7 @@ if [[ "$CLEAN" -eq 1 ]]; then
         candidate=$NEW_TEMP_PATH
 
         awk '
-            /^#UH#Server = / {
+            /^#UH#[[:space:]]*Server[[:space:]]*=/ {
                 sub(/^#UH#/, "")
             }
             { print }
@@ -1135,7 +1140,7 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
     if [[ "$kind" == other ]]; then
         # No API for this list: never touched, only counted.
         unmanaged_count=$((unmanaged_count + 1))
-        add_summary_other "$name" "$(grep -c '^Server = ' "$mirrorlist" || true)"
+        add_summary_other "$name" "$(grep -c "$SERVER_RE" "$mirrorlist" || true)"
         continue
     fi
 
@@ -1147,8 +1152,8 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
         unavailable_count=$((unavailable_count + 1))
         UNAVAILABLE+=("$name")
         add_summary "$name" \
-            "$(grep -c '^Server = ' "$mirrorlist" || true)" \
-            "$(grep -c "^${MARK}Server = " "$mirrorlist" || true)" \
+            "$(grep -c "$SERVER_RE" "$mirrorlist" || true)" \
+            "$(grep -c "$MARKED_RE" "$mirrorlist" || true)" \
             '' ", ${WARNING_STYLE}ERR${RESET}" ', ERR'
         continue
     fi
@@ -1194,13 +1199,15 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
     # (including a #UH# marker from an earlier run).
     while IFS= read -r line || [[ -n "$line" ]]; do
         was_marked=0
-        if [[ "$line" == "$MARK"Server\ =\ * ]]; then
+        if [[ "$line" =~ $MARKED_RE ]]; then
             was_marked=1
             line="${line#"$MARK"}"
         fi
 
-        if [[ "$line" == Server\ =\ * ]]; then
-            server="${line#Server = }"
+        if [[ "$line" =~ $SERVER_RE ]]; then
+            server="${line#*=}"
+            server="${server#"${server%%[![:space:]]*}"}"
+            server="${server%"${server##*[![:space:]]}"}"
 
             if matches_any "$server" "${HEALTHY_URLS[@]}"; then
                 healthy_hit=$((healthy_hit + 1))
@@ -1224,8 +1231,8 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
     done < "$mirrorlist" > "$candidate" ||
         die "failed to process $mirrorlist"
 
-    active_count=$(grep -c '^Server = ' "$candidate" || true)
-    commented_count=$(grep -c "^${MARK}Server = " "$candidate" || true)
+    active_count=$(grep -c "$SERVER_RE" "$candidate" || true)
+    commented_count=$(grep -c "$MARKED_RE" "$candidate" || true)
 
     # Decide whether this list can be updated.
     skip_reason=''
@@ -1246,8 +1253,8 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
         skipped_count=$((skipped_count + 1))
 
         # The list stays as it is: report its current state, not the rejected candidate.
-        active_count=$(grep -c '^Server = ' "$mirrorlist" || true)
-        commented_count=$(grep -c "^${MARK}Server = " "$mirrorlist" || true)
+        active_count=$(grep -c "$SERVER_RE" "$mirrorlist" || true)
+        commented_count=$(grep -c "$MARKED_RE" "$mirrorlist" || true)
         skip_note=", ${WARNING_STYLE}skipped${RESET}"
         skip_note_plain=', skipped'
     else

@@ -52,4 +52,14 @@ check 'disabled mirror unknown to the API stays disabled' 0 "#UH#$gone"$'\n'"$go
 run --clean
 check '--clean enables it again' 0 "$gone"$'\n'"$good"$'\n'
 
+for line in 'Server=https://%s.example/$repo' '  Server  =  https://%s.example/$repo  '; do
+    g=$(printf "$line" good)
+    b=$(printf "$line" bad)
+    printf '%s\n' "$g" "$b" > "$LIST"
+    run
+    check "disable: '$b'" 0 "$g"$'\n'"#UH#$b"$'\n'
+    run --clean
+    check "--clean: '$b'" 0 "$g"$'\n'"$b"$'\n'
+done
+
 exit "$FAILED"
