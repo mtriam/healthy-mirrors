@@ -2,7 +2,7 @@
 
 pkgname=healthy-mirrors-git
 _pkgname=healthy-mirrors
-pkgver=r67.58ab44a
+pkgver=r71.40599a4
 pkgrel=1
 pkgdesc='Keeps only healthy mirrors active in the CachyOS/Arch Linux mirrorlists, with an optional pacman guard daemon'
 arch=('any')
