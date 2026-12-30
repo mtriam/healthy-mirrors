@@ -84,6 +84,7 @@ NOTIFY_MODE="${HM_NOTIFY:-auto}"
 declare -a TEMPFILES=()
 declare -a TARGETS=()
 declare -a CANDIDATES=()
+declare -a SNAPSHOTS=()   # content of each target as it was read
 
 NEW_TEMP_PATH=''
 
@@ -561,9 +562,11 @@ transactional_commit() {
         target="${TARGETS[$i]}"
         stage="${STAGES[$i]}"
 
-        # Detect changes to the original after staging.
-        if ! run_priv cmp -s -- "${BACKUPS[$i]}" "$target"; then
-            printf 'hm: target changed during preparation: %s\n' "$target" >&2
+        # Detect changes to the original since it was read (e.g. while sudo was asking
+        # for the password): the candidate would silently overwrite them.
+        if ! run_priv cmp -s -- "${SNAPSHOTS[$i]}" "$target" ||
+           ! run_priv cmp -s -- "${SNAPSHOTS[$i]}" "${BACKUPS[$i]}"; then
+            printf 'hm: %s was changed while hm was running; run hm again\n' "$target" >&2
             rollback_failed=1
             break
         fi
@@ -656,21 +659,25 @@ if [[ "$CLEAN" -eq 1 ]]; then
     for mirrorlist in "${MIRRORLISTS[@]}"; do
         new_temp || die 'cannot create temporary file'
         candidate=$NEW_TEMP_PATH
+        new_temp || die 'cannot create temporary file'
+        snapshot=$NEW_TEMP_PATH
+        cat -- "$mirrorlist" > "$snapshot" || die "failed to read $mirrorlist"
 
         awk '
             /^#UH#[[:space:]]*Server[[:space:]]*=/ {
                 sub(/^#UH#/, "")
             }
             { print }
-        ' "$mirrorlist" > "$candidate" ||
+        ' "$snapshot" > "$candidate" ||
             die "failed to process $mirrorlist"
 
-        assert_invariant "$mirrorlist" "$candidate" ||
+        assert_invariant "$snapshot" "$candidate" ||
             die "invariant check failed for $mirrorlist; no changes committed"
 
-        if ! cmp -s -- "$mirrorlist" "$candidate"; then
+        if ! cmp -s -- "$snapshot" "$candidate"; then
             TARGETS+=("$mirrorlist")
             CANDIDATES+=("$candidate")
+            SNAPSHOTS+=("$snapshot")
         fi
     done
 
@@ -1190,6 +1197,9 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
 
     new_temp || die 'cannot create temporary file'
     candidate=$NEW_TEMP_PATH
+    new_temp || die 'cannot create temporary file'
+    snapshot=$NEW_TEMP_PATH
+    cat -- "$mirrorlist" > "$snapshot" || die "failed to read $mirrorlist"
     healthy_hit=0
     disabled_hit=0
     other_count=0
@@ -1228,7 +1238,7 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
         else
             printf '%s\n' "$line"
         fi
-    done < "$mirrorlist" > "$candidate" ||
+    done < "$snapshot" > "$candidate" ||
         die "failed to process $mirrorlist"
 
     active_count=$(grep -c "$SERVER_RE" "$candidate" || true)
@@ -1258,12 +1268,13 @@ for mirrorlist in "${MIRRORLISTS[@]}"; do
         skip_note=", ${WARNING_STYLE}skipped${RESET}"
         skip_note_plain=', skipped'
     else
-        assert_invariant "$mirrorlist" "$candidate" ||
+        assert_invariant "$snapshot" "$candidate" ||
             die "invariant check failed for $mirrorlist; no changes committed"
 
-        if ! cmp -s -- "$mirrorlist" "$candidate"; then
+        if ! cmp -s -- "$snapshot" "$candidate"; then
             TARGETS+=("$mirrorlist")
             CANDIDATES+=("$candidate")
+            SNAPSHOTS+=("$snapshot")
         fi
     fi
 

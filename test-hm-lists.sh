@@ -62,4 +62,21 @@ for line in 'Server=https://%s.example/$repo' '  Server  =  https://%s.example/$
     check "--clean: '$b'" 0 "$g"$'\n'"$b"$'\n'
 done
 
+# A change made after hm has read the list: simulated when the staging file is created.
+cat > "$T/bin/mktemp" <<MOCK
+#!/bin/bash
+[[ "\$*" == *.hm-stage.* ]] && echo '# edited' >> "$LIST"
+exec $(command -v mktemp) "\$@"
+MOCK
+chmod +x "$T/bin/mktemp"
+
+bad='Server = https://bad.example/$repo'
+printf '%s\n' "$good" "$bad" > "$LIST"
+run
+check 'concurrent edit is not overwritten' 1 "$good"$'\n'"$bad"$'\n# edited\n'
+
+printf '%s\n' "$good" "#UH#$bad" > "$LIST"
+run --clean
+check 'concurrent edit is not overwritten by --clean' 1 "$good"$'\n'"#UH#$bad"$'\n# edited\n'
+
 exit "$FAILED"
